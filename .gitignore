@@ -1,0 +1,8 @@
+# Version 0.1.0
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+.DS_Store
+# Version 0.1.0
