@@ -1,10 +1,14 @@
-// Version 0.1.0
+// Version 0.2.0
 package de.kittys.wasser
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -45,22 +49,23 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.health.connect.client.PermissionController
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF1E88E5))) {
+            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2E9E6B))) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     WaterScreen()
                 }
@@ -78,14 +83,66 @@ fun WaterScreen() {
 
     var day by remember { mutableStateOf(store.day(today)) }
     var history by remember { mutableStateOf(store.history(7)) }
+    var streak by remember { mutableStateOf(store.streak()) }
     var showSettings by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var lastAdded by remember { mutableStateOf<Int?>(null) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateBusy by remember { mutableStateOf(false) }
 
     fun refresh() {
         day = store.day(today)
         history = store.history(7)
+        streak = store.streak()
+        WaterWidget.refreshAll(context)
+    }
+
+    fun addWater(amount: Int) {
+        store.addMl(today, amount)
+        lastAdded = amount
+        refresh()
+    }
+
+    fun undo() {
+        val amount = lastAdded ?: return
+        store.addMl(today, -amount)
+        lastAdded = null
+        refresh()
+    }
+
+    fun loadWeather() {
+        scope.launch {
+            try {
+                val location = withContext(Dispatchers.IO) { Weather.lastLocation(context) }
+                if (location == null) {
+                    status = "Kein Standort gefunden. Später nochmal versuchen."
+                    return@launch
+                }
+                val temp = withContext(Dispatchers.IO) {
+                    Weather.fetchMaxTemp(location.latitude, location.longitude)
+                }
+                if (temp != null) {
+                    store.saveDay(today, store.day(today).copy(tempMax = temp))
+                    status = "Höchstwert heute: ${temp.roundToInt()} °C"
+                }
+                refresh()
+            } catch (e: Exception) {
+                status = "Wetter nicht abrufbar"
+            }
+        }
+    }
+
+    val locationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) loadWeather() else status = "Standort-Freigabe fehlt, Wetter-Zuschlag aus"
+    }
+
+    fun requestWeather() {
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) loadWeather() else locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 
     fun checkForUpdate(manual: Boolean) {
@@ -128,6 +185,14 @@ fun WaterScreen() {
         }
     }
 
+    // Die Rückgängig-Zeile verschwindet nach 6 Sekunden
+    LaunchedEffect(lastAdded) {
+        if (lastAdded != null) {
+            delay(6000)
+            lastAdded = null
+        }
+    }
+
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -155,11 +220,14 @@ fun WaterScreen() {
         if (HealthSync.isAvailable(context)) {
             healthLauncher.launch(HealthSync.permissions)
         }
+        requestWeather()
         checkForUpdate(manual = false)
     }
 
     val goal = store.goalMl(today)
     val progress = (day.ml.toFloat() / goal).coerceIn(0f, 1f)
+    val heatMl = store.heatBonusMl(day.tempMax)
+    val sportMl = (day.exerciseMin / 30) * 500
 
     Column(
         modifier = Modifier
@@ -167,39 +235,46 @@ fun WaterScreen() {
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
             text = "Heute, ${today.format(DateTimeFormatter.ofPattern("EEEE dd.MM.", Locale.GERMAN))}",
             style = MaterialTheme.typography.titleLarge
         )
 
+        Mascot(cheer = progress >= 1f)
+
         WaterGlass(progress = progress)
 
         Text(text = "${day.ml} / $goal ml", style = MaterialTheme.typography.headlineSmall)
         Text(
-            text = "Grundziel ${store.weightKg * 35} ml + ${(day.exerciseMin / 30) * 500} ml Sport (${day.exerciseMin} Min.)",
+            text = "Grundziel ${store.weightKg * 35} ml + Sport $sportMl ml + Hitze $heatMl ml",
             style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            text = "Serie: $streak ${if (streak == 1) "Tag" else "Tage"} in Folge",
+            style = MaterialTheme.typography.titleMedium
         )
 
         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(250, 500, 1000).forEach { amount ->
-                Button(onClick = {
-                    store.addMl(today, amount)
-                    refresh()
-                }) {
+                Button(onClick = { addWater(amount) }) {
                     Text(if (amount == 1000) "+1 l" else "+$amount ml")
                 }
             }
         }
 
-        TextButton(onClick = {
-            store.addMl(today, -250)
-            refresh()
-        }) {
-            Text("250 ml zurück")
+        lastAdded?.let { amount ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("+$amount ml eingetragen", style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { undo() }) { Text("Rückgängig") }
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -208,19 +283,23 @@ fun WaterScreen() {
             }) {
                 Text("Sport holen")
             }
+            OutlinedButton(onClick = { requestWeather() }) {
+                Text("Wetter holen")
+            }
             OutlinedButton(onClick = { showSettings = true }) {
                 Text("Einstellungen")
             }
         }
 
-        updateInfo?.let { info ->
-            Button(onClick = { installUpdate(info) }, enabled = !updateBusy) {
-                Text("Update ${info.tagName} installieren")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { checkForUpdate(manual = true) }, enabled = !updateBusy) {
+                Text("Nach Updates suchen")
             }
-        }
-
-        OutlinedButton(onClick = { checkForUpdate(manual = true) }, enabled = !updateBusy) {
-            Text("Nach Updates suchen")
+            updateInfo?.let { info ->
+                Button(onClick = { installUpdate(info) }, enabled = !updateBusy) {
+                    Text("Update installieren")
+                }
+            }
         }
 
         if (status.isNotEmpty()) {
@@ -250,8 +329,10 @@ fun WaterScreen() {
 
     if (showSettings) {
         var weight by remember { mutableStateOf(store.weightKg.toString()) }
-        var hour by remember { mutableStateOf(store.wakeHour.toString()) }
-        var minute by remember { mutableStateOf(store.wakeMinute.toString()) }
+        var wakeH by remember { mutableStateOf(store.wakeHour.toString()) }
+        var wakeM by remember { mutableStateOf(store.wakeMinute.toString()) }
+        var quietH by remember { mutableStateOf(store.quietHour.toString()) }
+        var quietM by remember { mutableStateOf(store.quietMinute.toString()) }
 
         AlertDialog(
             onDismissRequest = { showSettings = false },
@@ -264,22 +345,35 @@ fun WaterScreen() {
                         label = { Text("Körpergewicht (kg)") }
                     )
                     OutlinedTextField(
-                        value = hour,
-                        onValueChange = { hour = it.filter(Char::isDigit) },
-                        label = { Text("Erinnerung: Stunde") }
+                        value = wakeH,
+                        onValueChange = { wakeH = it.filter(Char::isDigit) },
+                        label = { Text("Morgens-Erinnerung: Stunde") }
                     )
                     OutlinedTextField(
-                        value = minute,
-                        onValueChange = { minute = it.filter(Char::isDigit) },
-                        label = { Text("Erinnerung: Minute") }
+                        value = wakeM,
+                        onValueChange = { wakeM = it.filter(Char::isDigit) },
+                        label = { Text("Morgens-Erinnerung: Minute") }
+                    )
+                    Text("Ruhezeit (keine Erinnerungen):", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = quietH,
+                        onValueChange = { quietH = it.filter(Char::isDigit) },
+                        label = { Text("Ruhezeit ab: Stunde") }
+                    )
+                    OutlinedTextField(
+                        value = quietM,
+                        onValueChange = { quietM = it.filter(Char::isDigit) },
+                        label = { Text("Ruhezeit ab: Minute") }
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     store.weightKg = weight.toIntOrNull()?.coerceIn(30, 250) ?: store.weightKg
-                    store.wakeHour = hour.toIntOrNull()?.coerceIn(0, 23) ?: store.wakeHour
-                    store.wakeMinute = minute.toIntOrNull()?.coerceIn(0, 59) ?: store.wakeMinute
+                    store.wakeHour = wakeH.toIntOrNull()?.coerceIn(0, 23) ?: store.wakeHour
+                    store.wakeMinute = wakeM.toIntOrNull()?.coerceIn(0, 59) ?: store.wakeMinute
+                    store.quietHour = quietH.toIntOrNull()?.coerceIn(0, 23) ?: store.quietHour
+                    store.quietMinute = quietM.toIntOrNull()?.coerceIn(0, 59) ?: store.quietMinute
                     ReminderScheduler.scheduleNext(context, store)
                     showSettings = false
                     refresh()
@@ -302,7 +396,7 @@ fun WaterGlass(progress: Float, modifier: Modifier = Modifier) {
     val water = Color(0xFF42A5F5)
     val outline = Color(0xFF90CAF9)
 
-    Canvas(modifier = modifier.size(140.dp, 180.dp)) {
+    Canvas(modifier = modifier.size(120.dp, 150.dp)) {
         val w = size.width
         val h = size.height
         val waterTop = h * (1f - progress)
@@ -315,17 +409,15 @@ fun WaterGlass(progress: Float, modifier: Modifier = Modifier) {
             close()
         }
 
-        drawContext.canvas.save()
-        drawContext.clipPath(glass) {
+        clipPath(glass) {
             drawRect(
                 color = water,
                 topLeft = Offset(0f, waterTop),
                 size = Size(w, h - waterTop)
             )
         }
-        drawContext.canvas.restore()
 
         drawPath(path = glass, color = outline, style = Stroke(width = 6f))
     }
 }
-// Version 0.1.0
+// Version 0.2.0

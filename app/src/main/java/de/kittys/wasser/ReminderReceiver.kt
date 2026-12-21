@@ -1,4 +1,4 @@
-// Version 0.1.0
+// Version 0.2.0
 package de.kittys.wasser
 
 import android.Manifest
@@ -14,8 +14,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.time.LocalDate
+import java.time.LocalTime
 
-/** Wird zur Erinnerungszeit ausgelöst, zeigt die Benachrichtigung und plant den nächsten Tag. */
+/** Zur Erinnerungszeit: zeigt Tropfis Nachricht (außer in der Ruhezeit) und plant die nächste. */
 class ReminderReceiver : BroadcastReceiver() {
 
     @SuppressLint("MissingPermission")
@@ -24,31 +25,36 @@ class ReminderReceiver : BroadcastReceiver() {
         val today = LocalDate.now()
         val goal = store.goalMl(today)
         val drank = store.day(today).ml
+        val quiet = store.isQuiet(LocalTime.now())
 
+        if (!quiet && drank < goal) {
+            showNotification(context, goal, drank)
+        }
+        ReminderScheduler.scheduleNext(context, store)
+    }
+
+    private fun showNotification(context: Context, goal: Int, drank: Int) {
         createChannel(context)
 
         val granted = ContextCompat.checkSelfPermission(
             context, Manifest.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return
 
-        if (granted) {
-            val openApp = PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE
-            )
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("Guten Morgen! Ein Glas Wasser?")
-                .setContentText("Heute Ziel: $goal ml, bisher $drank ml")
-                .setContentIntent(openApp)
-                .setAutoCancel(true)
-                .build()
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-        }
-
-        ReminderScheduler.scheduleNext(context, store)
+        val openApp = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Tropfi sagt: Zeit für ein Glas Wasser!")
+            .setContentText("Heute: $drank von $goal ml")
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
     }
 
     private fun createChannel(context: Context) {
@@ -66,4 +72,4 @@ class ReminderReceiver : BroadcastReceiver() {
         const val NOTIFICATION_ID = 1
     }
 }
-// Version 0.1.0
+// Version 0.2.0

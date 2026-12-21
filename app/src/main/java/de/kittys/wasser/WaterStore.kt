@@ -1,15 +1,16 @@
-// Version 0.1.0
+// Version 0.2.0
 package de.kittys.wasser
 
 import android.content.Context
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.LocalTime
 
-data class Day(val ml: Int, val exerciseMin: Int)
+data class Day(val ml: Int, val exerciseMin: Int, val tempMax: Double?)
 
 /**
  * Speichert alle Einstellungen und Tageswerte lokal auf dem Handy (SharedPreferences).
- * Die Tageswerte liegen als JSON: {"2026-12-22": {"ml": 1500, "ex": 30}, ...}
+ * Tageswerte als JSON: {"2026-12-22": {"ml": 1500, "ex": 30, "temp": 27.4}, ...}
  */
 class WaterStore(context: Context) {
 
@@ -27,17 +28,40 @@ class WaterStore(context: Context) {
         get() = prefs.getInt("wakeMinute", 30)
         set(value) = prefs.edit().putInt("wakeMinute", value).apply()
 
+    /** Beginn der Ruhezeit. Die Ruhezeit endet zur Erinnerungszeit am Morgen. */
+    var quietHour: Int
+        get() = prefs.getInt("quietHour", 22)
+        set(value) = prefs.edit().putInt("quietHour", value).apply()
+
+    var quietMinute: Int
+        get() = prefs.getInt("quietMinute", 0)
+        set(value) = prefs.edit().putInt("quietMinute", value).apply()
+
+    /** True, wenn zu dieser Uhrzeit keine Erinnerung kommen soll. */
+    fun isQuiet(time: LocalTime): Boolean {
+        val start = LocalTime.of(quietHour, quietMinute)
+        val end = LocalTime.of(wakeHour, wakeMinute)
+        return when {
+            start == end -> false
+            start < end -> time >= start && time < end
+            else -> time >= start || time < end // Ruhezeit geht über Mitternacht
+        }
+    }
+
     private fun readAll(): JSONObject =
         JSONObject(prefs.getString("days", "{}") ?: "{}")
 
     fun day(date: LocalDate): Day {
-        val obj = readAll().optJSONObject(date.toString()) ?: return Day(0, 0)
-        return Day(obj.optInt("ml", 0), obj.optInt("ex", 0))
+        val obj = readAll().optJSONObject(date.toString()) ?: return Day(0, 0, null)
+        val temp = if (obj.has("temp")) obj.getDouble("temp") else null
+        return Day(obj.optInt("ml", 0), obj.optInt("ex", 0), temp)
     }
 
     fun saveDay(date: LocalDate, day: Day) {
         val all = readAll()
-        all.put(date.toString(), JSONObject().put("ml", day.ml).put("ex", day.exerciseMin))
+        val obj = JSONObject().put("ml", day.ml).put("ex", day.exerciseMin)
+        day.tempMax?.let { obj.put("temp", it) }
+        all.put(date.toString(), obj)
         prefs.edit().putString("days", all.toString()).apply()
     }
 
@@ -46,11 +70,20 @@ class WaterStore(context: Context) {
         saveDay(date, current.copy(ml = (current.ml + delta).coerceAtLeast(0)))
     }
 
-    /** Grundziel 35 ml pro kg Körpergewicht, plus 500 ml pro 30 Minuten Sport. */
+    /** Hitze-Zuschlag nach Tageshöchstwert: ab 25 °C +250 ml, ab 30 °C +500 ml. */
+    fun heatBonusMl(tempMax: Double?): Int = when {
+        tempMax == null -> 0
+        tempMax >= 30.0 -> 500
+        tempMax >= 25.0 -> 250
+        else -> 0
+    }
+
+    /** Grundziel 35 ml pro kg, plus 500 ml pro 30 Minuten Sport, plus Hitze-Zuschlag. */
     fun goalMl(date: LocalDate): Int {
+        val d = day(date)
         val base = weightKg * 35
-        val sport = (day(date).exerciseMin / 30) * 500
-        return base + sport
+        val sport = (d.exerciseMin / 30) * 500
+        return base + sport + heatBonusMl(d.tempMax)
     }
 
     /** Die letzten [count] Tage, ältester zuerst. */
@@ -61,5 +94,25 @@ class WaterStore(context: Context) {
             date to day(date)
         }
     }
+
+    /**
+     * Serie: Tage in Folge, an denen das Ziel erreicht wurde. Der heutige Tag zählt erst,
+     * wenn das Ziel schon erreicht ist, sonst zählt die Serie bis gestern.
+     */
+    fun streak(): Int {
+        var date = LocalDate.now()
+        if (!reached(date)) date = date.minusDays(1)
+        var count = 0
+        while (reached(date)) {
+            count++
+            date = date.minusDays(1)
+        }
+        return count
+    }
+
+    private fun reached(date: LocalDate): Boolean {
+        val ml = day(date).ml
+        return ml > 0 && ml >= goalMl(date)
+    }
 }
-// Version 0.1.0
+// Version 0.2.0
