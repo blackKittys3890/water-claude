@@ -409,13 +409,18 @@ fun WaterGlass(progress: Float, modifier: Modifier = Modifier) {
             close()
         }
 
-        clipPath(glass) {
-            drawRect(
-                color = water,
-                topLeft = Offset(0f, waterTop),
-                size = Size(w, h - waterTop)
-            )
+        // Wasserfläche als eigenes Polygon, passend zu den schrägen Glasseiten (ohne clipPath)
+        val t = waterTop / h
+        val left = w * (0.1f + 0.1f * t)
+        val right = w * (0.9f - 0.1f * t)
+        val water2 = Path().apply {
+            moveTo(left, waterTop)
+            lineTo(right, waterTop)
+            lineTo(w * 0.8f, h)
+            lineTo(w * 0.2f, h)
+            close()
         }
+        drawPath(path = water2, color = water)
 
         drawPath(path = glass, color = outline, style = Stroke(width = 6f))
     }
