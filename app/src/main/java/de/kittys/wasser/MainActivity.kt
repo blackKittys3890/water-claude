@@ -46,7 +46,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -75,10 +80,52 @@ fun WaterScreen() {
     var history by remember { mutableStateOf(store.history(7)) }
     var showSettings by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateBusy by remember { mutableStateOf(false) }
 
     fun refresh() {
         day = store.day(today)
         history = store.history(7)
+    }
+
+    fun checkForUpdate(manual: Boolean) {
+        scope.launch {
+            updateBusy = true
+            try {
+                val info = withContext(Dispatchers.IO) { UpdateChecker.check() }
+                updateInfo = info
+                if (manual && info == null) status = "Du hast die neueste Version"
+            } catch (e: Exception) {
+                if (manual) status = "Update-Prüfung fehlgeschlagen: ${e.message}"
+            } finally {
+                updateBusy = false
+            }
+        }
+    }
+
+    fun installUpdate(info: UpdateInfo) {
+        scope.launch {
+            updateBusy = true
+            try {
+                status = "Lade ${info.tagName} herunter …"
+                val apk = withContext(Dispatchers.IO) { UpdateChecker.download(context, info) }
+                if (UpdateChecker.canInstall(context)) {
+                    UpdateChecker.install(context, apk)
+                } else {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                    )
+                    status = "Erlaube die Installation und tippe danach erneut auf den Update-Knopf"
+                }
+            } catch (e: Exception) {
+                status = "Download fehlgeschlagen: ${e.message}"
+            } finally {
+                updateBusy = false
+            }
+        }
     }
 
     val notificationLauncher = rememberLauncherForActivityResult(
@@ -108,6 +155,7 @@ fun WaterScreen() {
         if (HealthSync.isAvailable(context)) {
             healthLauncher.launch(HealthSync.permissions)
         }
+        checkForUpdate(manual = false)
     }
 
     val goal = store.goalMl(today)
@@ -163,6 +211,16 @@ fun WaterScreen() {
             OutlinedButton(onClick = { showSettings = true }) {
                 Text("Einstellungen")
             }
+        }
+
+        updateInfo?.let { info ->
+            Button(onClick = { installUpdate(info) }, enabled = !updateBusy) {
+                Text("Update ${info.tagName} installieren")
+            }
+        }
+
+        OutlinedButton(onClick = { checkForUpdate(manual = true) }, enabled = !updateBusy) {
+            Text("Nach Updates suchen")
         }
 
         if (status.isNotEmpty()) {

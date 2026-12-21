@@ -1,9 +1,12 @@
-// Version 0.1.0
+// Version 0.1.1
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// GitHub Actions setzt GITHUB_RUN_NUMBER. Jeder Build bekommt so eine höhere Versionsnummer.
+val ciBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
 android {
     namespace = "de.kittys.wasser"
@@ -13,12 +16,23 @@ android {
         applicationId = "de.kittys.wasser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = ciBuildNumber
+        versionName = "0.1.$ciBuildNumber"
+    }
+
+    // Fester Debug-Schlüssel im Repo, damit neue Versionen die alte APK überschreiben können.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("../keys/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -39,4 +53,4 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.health.connect:connect-client:1.1.0-alpha07")
 }
-// Version 0.1.0
+// Version 0.1.1
