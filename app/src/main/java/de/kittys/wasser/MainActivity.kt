@@ -204,32 +204,54 @@ fun WaterScreen() {
         }
     }
 
-    val notificationLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
+    /** Liest Sport und Schritte von heute aus Health Connect und zeigt das Ergebnis. */
+    fun syncHealth() {
+        scope.launch {
+            try {
+                val report = withContext(Dispatchers.IO) { HealthSync.readDay(context, today) }
+                if (!report.granted) {
+                    status = "Health Connect: Berechtigung fehlt. Tippe auf „Sport holen“ und erlaube alles."
+                    return@launch
+                }
+                store.saveDay(today, store.day(today).copy(exerciseMin = report.exerciseMin))
+                status = "Health Connect heute: ${report.sessions} Sporteinheiten, " +
+                    "${report.exerciseMin} Min., ${report.steps} Schritte"
+                refresh()
+            } catch (e: Exception) {
+                status = "Health Connect Fehler: ${e.message}"
+            }
+        }
+    }
 
     val healthLauncher = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract()
     ) {
-        scope.launch {
-            if (HealthSync.isAvailable(context)) {
-                val minutes = HealthSync.exerciseMinutes(context, today)
-                store.saveDay(today, store.day(today).copy(exerciseMin = minutes))
-                status = if (minutes > 0) "Sport heute: $minutes Min. übernommen" else "Keine Sportdaten gefunden"
-            } else {
-                status = "Health Connect ist auf diesem Handy nicht verfügbar"
-            }
-            refresh()
+        syncHealth()
+    }
+
+    /** Fragt die Health-Connect-Berechtigungen an, falls Health Connect verfügbar ist. */
+    fun requestHealth() {
+        if (HealthSync.isAvailable(context)) {
+            healthLauncher.launch(HealthSync.permissions)
+        } else {
+            status = "Health Connect ist auf diesem Handy nicht verfügbar"
         }
     }
 
+    // Berechtigungen nacheinander: erst Benachrichtigungen, dann Health Connect.
+    // Zwei Dialoge gleichzeitig verschluckt Android.
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        requestHealth()
+    }
+
     LaunchedEffect(Unit) {
+        ReminderScheduler.scheduleNext(context, store)
         if (Build.VERSION.SDK_INT >= 33) {
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        ReminderScheduler.scheduleNext(context, store)
-        if (HealthSync.isAvailable(context)) {
-            healthLauncher.launch(HealthSync.permissions)
+        } else {
+            requestHealth()
         }
         requestWeather()
         checkForUpdate(manual = false)
@@ -290,7 +312,7 @@ fun WaterScreen() {
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
-                if (HealthSync.isAvailable(context)) healthLauncher.launch(HealthSync.permissions)
+                requestHealth()
             }) {
                 Text("Sport holen")
             }
