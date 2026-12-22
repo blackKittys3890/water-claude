@@ -340,14 +340,14 @@ fun WaterScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
                 requestHealth()
-            }) {
-                Text("Sport holen")
+            }, modifier = Modifier.weight(1f)) {
+                Text("Sport holen", maxLines = 1)
             }
-            OutlinedButton(onClick = { requestWeather() }) {
-                Text("Wetter holen")
+            OutlinedButton(onClick = { requestWeather() }, modifier = Modifier.weight(1f)) {
+                Text("Wetter holen", maxLines = 1)
             }
-            OutlinedButton(onClick = { showSettings = true }) {
-                Text("Einstellungen")
+            OutlinedButton(onClick = { showSettings = true }, modifier = Modifier.weight(1f)) {
+                Text("Einstellungen", maxLines = 1)
             }
         }
 

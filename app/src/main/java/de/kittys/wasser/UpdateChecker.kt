@@ -1,4 +1,4 @@
-// Version 0.1.1
+// Version 0.1.2
 package de.kittys.wasser
 
 import android.content.Context
@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -74,7 +75,13 @@ object UpdateChecker {
             connectTimeout = 10_000
             readTimeout = 10_000
         }
-        return connection.inputStream.bufferedReader().use { it.readText() }
+        try {
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } catch (e: IOException) {
+            // Mit Statuscode, damit man bei einem Fehler sieht, was passiert ist (404, 403 = Limit, ...)
+            val code = runCatching { connection.responseCode }.getOrDefault(-1)
+            throw IOException("GitHub HTTP $code (${e.javaClass.simpleName}): ${e.message ?: "keine Details"}", e)
+        }
     }
 }
-// Version 0.1.1
+// Version 0.1.2
