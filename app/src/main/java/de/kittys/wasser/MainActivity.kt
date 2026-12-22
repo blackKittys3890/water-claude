@@ -213,7 +213,10 @@ fun WaterScreen() {
                     status = "Health Connect: Berechtigung fehlt. Tippe auf „Sport holen“ und erlaube alles."
                     return@launch
                 }
-                store.saveDay(today, store.day(today).copy(exerciseMin = report.exerciseMin))
+                store.saveDay(
+                    today,
+                    store.day(today).copy(exerciseMin = report.exerciseMin, steps = report.steps.toInt())
+                )
                 status = "Health Connect heute: ${report.sessions} Sporteinheiten, " +
                     "${report.exerciseMin} Min., ${report.steps} Schritte"
                 refresh()
@@ -261,6 +264,7 @@ fun WaterScreen() {
     val progress = (day.ml.toFloat() / goal).coerceIn(0f, 1f)
     val heatMl = store.heatBonusMl(day.tempMax)
     val sportMl = (day.exerciseMin / 30) * 500
+    val stepMl = store.stepBonusMl(day.steps)
 
     Column(
         modifier = Modifier
@@ -281,7 +285,7 @@ fun WaterScreen() {
 
         Text(text = "${day.ml} / $goal ml", style = MaterialTheme.typography.headlineSmall)
         Text(
-            text = "Grundziel ${store.weightKg * 35} ml + Sport $sportMl ml + Hitze $heatMl ml",
+            text = "Grundziel ${store.weightKg * 35} ml + Sport $sportMl ml + Schritte $stepMl ml + Hitze $heatMl ml",
             style = MaterialTheme.typography.bodySmall
         )
         Text(

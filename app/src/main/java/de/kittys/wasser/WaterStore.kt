@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalTime
 
-data class Day(val ml: Int, val exerciseMin: Int, val tempMax: Double?)
+data class Day(val ml: Int, val exerciseMin: Int, val tempMax: Double?, val steps: Int = 0)
 
 /**
  * Speichert alle Einstellungen und Tageswerte lokal auf dem Handy (SharedPreferences).
@@ -54,12 +54,15 @@ class WaterStore(context: Context) {
     fun day(date: LocalDate): Day {
         val obj = readAll().optJSONObject(date.toString()) ?: return Day(0, 0, null)
         val temp = if (obj.has("temp")) obj.getDouble("temp") else null
-        return Day(obj.optInt("ml", 0), obj.optInt("ex", 0), temp)
+        return Day(obj.optInt("ml", 0), obj.optInt("ex", 0), temp, obj.optInt("steps", 0))
     }
 
     fun saveDay(date: LocalDate, day: Day) {
         val all = readAll()
-        val obj = JSONObject().put("ml", day.ml).put("ex", day.exerciseMin)
+        val obj = JSONObject()
+            .put("ml", day.ml)
+            .put("ex", day.exerciseMin)
+            .put("steps", day.steps)
         day.tempMax?.let { obj.put("temp", it) }
         all.put(date.toString(), obj)
         prefs.edit().putString("days", all.toString()).apply()
@@ -78,12 +81,15 @@ class WaterStore(context: Context) {
         else -> 0
     }
 
-    /** Grundziel 35 ml pro kg, plus 500 ml pro 30 Minuten Sport, plus Hitze-Zuschlag. */
+    /** Schritt-Zuschlag: +100 ml pro 1.000 Schritte, höchstens +500 ml. */
+    fun stepBonusMl(steps: Int): Int = ((steps / 1000) * 100).coerceAtMost(500)
+
+    /** Grundziel 35 ml pro kg, plus Sport, Schritte und Hitze-Zuschlag. */
     fun goalMl(date: LocalDate): Int {
         val d = day(date)
         val base = weightKg * 35
         val sport = (d.exerciseMin / 30) * 500
-        return base + sport + heatBonusMl(d.tempMax)
+        return base + sport + stepBonusMl(d.steps) + heatBonusMl(d.tempMax)
     }
 
     /** Die letzten [count] Tage, ältester zuerst. */
