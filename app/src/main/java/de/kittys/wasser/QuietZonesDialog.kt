@@ -22,7 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.time.DayOfWeek
 
-private val weekDays = listOf(
+internal val weekDays = listOf(
     "Mo" to DayOfWeek.MONDAY,
     "Di" to DayOfWeek.TUESDAY,
     "Mi" to DayOfWeek.WEDNESDAY,
@@ -33,7 +33,7 @@ private val weekDays = listOf(
 )
 
 /** Liest "8:00" oder "08:30" ein. Null, wenn es kein gültiger Wert ist. */
-private fun parseTime(text: String): Pair<Int, Int>? {
+internal fun parseTime(text: String): Pair<Int, Int>? {
     val match = Regex("""(\d{1,2}):(\d{2})""").matchEntire(text.trim()) ?: return null
     val hour = match.groupValues[1].toInt()
     val minute = match.groupValues[2].toInt()

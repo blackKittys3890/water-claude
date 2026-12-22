@@ -9,7 +9,22 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
-data class Day(val ml: Int, val exerciseMin: Int, val tempMax: Double?, val steps: Int = 0)
+data class Day(
+    val ml: Int,
+    val exerciseMin: Int,          // aus Health Connect
+    val tempMax: Double?,
+    val steps: Int = 0,
+    val manualSportMin: Int = 0    // von Hand eingetragen, z. B. wenn die Uhr nicht getragen wurde
+)
+
+/** Geplanter Sport, wiederkehrend an bestimmten Wochentagen. */
+data class SportPlan(
+    val name: String,
+    val startHour: Int,
+    val startMinute: Int,
+    val durationMin: Int,
+    val days: Set<DayOfWeek>
+)
 
 /**
  * Sperrzeit: keine Erinnerungen in dieser Zeit, an den ausgewählten Wochentagen.
@@ -102,7 +117,13 @@ class WaterStore(context: Context) {
     fun day(date: LocalDate): Day {
         val obj = readAll().optJSONObject(date.toString()) ?: return Day(0, 0, null)
         val temp = if (obj.has("temp")) obj.getDouble("temp") else null
-        return Day(obj.optInt("ml", 0), obj.optInt("ex", 0), temp, obj.optInt("steps", 0))
+        return Day(
+            ml = obj.optInt("ml", 0),
+            exerciseMin = obj.optInt("ex", 0),
+            tempMax = temp,
+            steps = obj.optInt("steps", 0),
+            manualSportMin = obj.optInt("msport", 0)
+        )
     }
 
     fun saveDay(date: LocalDate, day: Day) {
@@ -111,6 +132,7 @@ class WaterStore(context: Context) {
             .put("ml", day.ml)
             .put("ex", day.exerciseMin)
             .put("steps", day.steps)
+            .put("msport", day.manualSportMin)
         day.tempMax?.let { obj.put("temp", it) }
         all.put(date.toString(), obj)
         prefs.edit().putString("days", all.toString()).apply()
@@ -132,12 +154,52 @@ class WaterStore(context: Context) {
     /** Schritt-Zuschlag: +100 ml pro 1.000 Schritte, höchstens +500 ml. */
     fun stepBonusMl(steps: Int): Int = ((steps / 1000) * 100).coerceAtMost(500)
 
+    /** Sportminuten eines Tages: der größere Wert aus Uhr-Daten und Plan/Eintrag, damit nichts doppelt zählt. */
+    fun sportMinutes(date: LocalDate): Int {
+        val d = day(date)
+        val manual = planMinutes(date) + d.manualSportMin
+        return maxOf(d.exerciseMin, manual)
+    }
+
     /** Grundziel 35 ml pro kg, plus Sport, Schritte und Hitze-Zuschlag. */
     fun goalMl(date: LocalDate): Int {
         val d = day(date)
         val base = weightKg * 35
-        val sport = (d.exerciseMin / 30) * 500
+        val sport = (sportMinutes(date) / 30) * 500
         return base + sport + stepBonusMl(d.steps) + heatBonusMl(d.tempMax)
+    }
+
+    /** Summe der geplanten Sportminuten für den Wochentag von [date]. */
+    fun planMinutes(date: LocalDate): Int =
+        sportPlans().filter { date.dayOfWeek in it.days }.sumOf { it.durationMin }
+
+    fun sportPlans(): List<SportPlan> {
+        val raw = prefs.getString("plans", null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            SportPlan(
+                name = o.getString("name"),
+                startHour = o.getInt("sh"),
+                startMinute = o.getInt("sm"),
+                durationMin = o.getInt("min"),
+                days = o.getString("days").map { DayOfWeek.of(it.digitToInt()) }.toSet()
+            )
+        }
+    }
+
+    fun saveSportPlans(plans: List<SportPlan>) {
+        val arr = JSONArray()
+        plans.forEach { p ->
+            arr.put(
+                JSONObject()
+                    .put("name", p.name)
+                    .put("sh", p.startHour).put("sm", p.startMinute)
+                    .put("min", p.durationMin)
+                    .put("days", p.days.map { it.value }.sorted().joinToString(""))
+            )
+        }
+        prefs.edit().putString("plans", arr.toString()).apply()
     }
 
     /** Die letzten [count] Tage, ältester zuerst. */

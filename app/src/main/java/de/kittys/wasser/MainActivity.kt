@@ -98,6 +98,8 @@ fun WaterScreen() {
     var streak by remember { mutableStateOf(store.streak()) }
     var showSettings by remember { mutableStateOf(false) }
     var showQuiet by remember { mutableStateOf(false) }
+    var showManualSport by remember { mutableStateOf(false) }
+    var showSportPlan by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var lastAdded by remember { mutableStateOf<Int?>(null) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -279,7 +281,7 @@ fun WaterScreen() {
     val goal = store.goalMl(today)
     val progress = (day.ml.toFloat() / goal).coerceIn(0f, 1f)
     val heatMl = store.heatBonusMl(day.tempMax)
-    val sportMl = (day.exerciseMin / 30) * 500
+    val sportMl = (store.sportMinutes(today) / 30) * 500
     val stepMl = store.stepBonusMl(day.steps)
 
     Column(
@@ -352,6 +354,15 @@ fun WaterScreen() {
                 Button(onClick = { installUpdate(info) }, enabled = !updateBusy) {
                     Text("Update installieren")
                 }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showManualSport = true }) {
+                Text("Sport eintragen")
+            }
+            OutlinedButton(onClick = { showSportPlan = true }) {
+                Text("Sportplan")
             }
         }
 
@@ -443,6 +454,50 @@ fun WaterScreen() {
         )
     }
 }
+
+    if (showManualSport) {
+        var minutesText by remember { mutableStateOf(day.manualSportMin.toString()) }
+        AlertDialog(
+            onDismissRequest = { showManualSport = false },
+            title = { Text("Sport heute eintragen") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Trage die Minuten ein, wenn die Uhr nicht dabei war. Gezählt wird immer der größere Wert aus Uhr und Eintrag.")
+                    OutlinedTextField(
+                        value = minutesText,
+                        onValueChange = { minutesText = it.filter(Char::isDigit) },
+                        label = { Text("Minuten") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.saveDay(
+                        today,
+                        store.day(today).copy(manualSportMin = minutesText.toIntOrNull() ?: 0)
+                    )
+                    showManualSport = false
+                    refresh()
+                }) {
+                    Text("Speichern")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualSport = false }) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
+
+    if (showSportPlan) {
+        SportPlanDialog(store = store, onDismiss = {
+            showSportPlan = false
+            refresh()
+            ReminderScheduler.scheduleNext(context, store)
+        })
+    }
 
     if (showQuiet) {
         QuietZonesDialog(store = store, onDismiss = {
