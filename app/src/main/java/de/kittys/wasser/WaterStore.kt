@@ -1,4 +1,4 @@
-// Version 0.2.0
+// Version 0.4.0
 package de.kittys.wasser
 
 import android.content.Context
@@ -8,23 +8,43 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.util.UUID
 
+/** Tageswerte. exerciseMin kommt aus Health Connect (Uhr). */
 data class Day(
     val ml: Int,
-    val exerciseMin: Int,          // aus Health Connect
+    val exerciseMin: Int,
     val tempMax: Double?,
-    val steps: Int = 0,
-    val manualSportMin: Int = 0    // von Hand eingetragen, z. B. wenn die Uhr nicht getragen wurde
+    val steps: Int = 0
 )
 
-/** Geplanter Sport, wiederkehrend an bestimmten Wochentagen. */
+/**
+ * Ein Sporteintrag an einem Tag.
+ * watchWorn = true: Die Uhr war dabei, der Eintrag wird ignoriert, weil die Uhr die Zeit schon zählt.
+ * watchWorn = false: Die Uhr war nicht dabei, die Minuten werden verrechnet.
+ */
+data class SportEntry(
+    val id: String,
+    val name: String,
+    val minutes: Int,
+    val watchWorn: Boolean,
+    val planId: String? = null
+)
+
+/** Wiederkehrender Sport an festen Wochentagen, z. B. jeden Mi 18:00 bis Ende des Schuljahres. */
 data class SportPlan(
+    val id: String,
     val name: String,
     val startHour: Int,
     val startMinute: Int,
     val durationMin: Int,
-    val days: Set<DayOfWeek>
-)
+    val days: Set<DayOfWeek>,
+    val from: LocalDate,
+    val to: LocalDate? = null
+) {
+    /** 00:00 heißt: keine Uhrzeit angegeben. */
+    val hasStartTime: Boolean get() = startHour != 0 || startMinute != 0
+}
 
 /**
  * Sperrzeit: keine Erinnerungen in dieser Zeit, an den ausgewählten Wochentagen.
@@ -53,7 +73,7 @@ data class QuietZone(
 
 /**
  * Speichert alle Einstellungen und Tageswerte lokal auf dem Handy (SharedPreferences).
- * Tageswerte als JSON: {"2026-12-22": {"ml": 1500, "ex": 30, "temp": 27.4}, ...}
+ * Tageswerte als JSON: {"2026-12-22": {"ml": 1500, "ex": 30, "temp": 27.4, "steps": 8000}}
  */
 class WaterStore(context: Context) {
 
@@ -76,7 +96,9 @@ class WaterStore(context: Context) {
         get() = prefs.getBoolean("healthEnabled", true)
         set(value) = prefs.edit().putBoolean("healthEnabled", value).apply()
 
-    /** Alle Sperrzeiten (Schule, Arbeit, Nacht …). Beim ersten Start gibt es eine Nachtzeit. */
+    // ---------- Sperrzeiten ----------
+
+    /** Alle Sperrzeiten. Beim ersten Start gibt es eine Nachtzeit. */
     fun quietZones(): List<QuietZone> {
         val raw = prefs.getString("zones", null)
             ?: return listOf(QuietZone("Nacht", 22, 0, 7, 30, DayOfWeek.values().toSet()))
@@ -111,28 +133,28 @@ class WaterStore(context: Context) {
     /** True, wenn gerade eine Sperrzeit läuft. */
     fun isQuiet(now: LocalDateTime): Boolean = quietZones().any { it.contains(now) }
 
-    private fun readAll(): JSONObject =
+    // ---------- Tageswerte ----------
+
+    private fun readDays(): JSONObject =
         JSONObject(prefs.getString("days", "{}") ?: "{}")
 
     fun day(date: LocalDate): Day {
-        val obj = readAll().optJSONObject(date.toString()) ?: return Day(0, 0, null)
+        val obj = readDays().optJSONObject(date.toString()) ?: return Day(0, 0, null)
         val temp = if (obj.has("temp")) obj.getDouble("temp") else null
         return Day(
             ml = obj.optInt("ml", 0),
             exerciseMin = obj.optInt("ex", 0),
             tempMax = temp,
-            steps = obj.optInt("steps", 0),
-            manualSportMin = obj.optInt("msport", 0)
+            steps = obj.optInt("steps", 0)
         )
     }
 
     fun saveDay(date: LocalDate, day: Day) {
-        val all = readAll()
+        val all = readDays()
         val obj = JSONObject()
             .put("ml", day.ml)
             .put("ex", day.exerciseMin)
             .put("steps", day.steps)
-            .put("msport", day.manualSportMin)
         day.tempMax?.let { obj.put("temp", it) }
         all.put(date.toString(), obj)
         prefs.edit().putString("days", all.toString()).apply()
@@ -142,6 +164,131 @@ class WaterStore(context: Context) {
         val current = day(date)
         saveDay(date, current.copy(ml = (current.ml + delta).coerceAtLeast(0)))
     }
+
+    // ---------- Sporteinträge ----------
+
+    private fun readSport(): JSONObject =
+        JSONObject(prefs.getString("sport", "{}") ?: "{}")
+
+    fun sportEntries(date: LocalDate): List<SportEntry> {
+        val arr = readSport().optJSONArray(date.toString()) ?: return emptyList()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            SportEntry(
+                id = o.getString("id"),
+                name = o.getString("name"),
+                minutes = o.getInt("min"),
+                watchWorn = o.getBoolean("watch"),
+                planId = if (o.has("plan")) o.getString("plan") else null
+            )
+        }
+    }
+
+    fun saveSportEntries(date: LocalDate, entries: List<SportEntry>) {
+        val all = readSport()
+        val arr = JSONArray()
+        entries.forEach { e ->
+            val o = JSONObject()
+                .put("id", e.id)
+                .put("name", e.name)
+                .put("min", e.minutes)
+                .put("watch", e.watchWorn)
+            e.planId?.let { o.put("plan", it) }
+            arr.put(o)
+        }
+        all.put(date.toString(), arr)
+        prefs.edit().putString("sport", all.toString()).apply()
+    }
+
+    /** Sportminuten eines Tages: Uhr-Minuten plus alle Einträge, bei denen die Uhr NICHT dabei war. */
+    fun sportMinutes(date: LocalDate): Int {
+        val watch = day(date).exerciseMin
+        val manual = sportEntries(date).filter { !it.watchWorn }.sumOf { it.minutes }
+        return watch + manual
+    }
+
+    // ---------- Sportpläne ----------
+
+    fun sportPlans(): List<SportPlan> {
+        val raw = prefs.getString("plans", null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val name = o.getString("name")
+            val sh = o.getInt("sh")
+            val sm = o.getInt("sm")
+            SportPlan(
+                // Alte Pläne (ohne id) bekommen eine feste ID aus Name und Uhrzeit
+                id = o.optString("id", "legacy-$name-$sh-$sm"),
+                name = name,
+                startHour = sh,
+                startMinute = sm,
+                durationMin = o.getInt("min"),
+                days = o.getString("days").map { DayOfWeek.of(it.digitToInt()) }.toSet(),
+                from = LocalDate.parse(o.optString("from", "2000-01-01")),
+                to = o.optString("to", "").takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) }
+            )
+        }
+    }
+
+    fun saveSportPlans(plans: List<SportPlan>) {
+        val arr = JSONArray()
+        plans.forEach { p ->
+            val o = JSONObject()
+                .put("id", p.id)
+                .put("name", p.name)
+                .put("sh", p.startHour).put("sm", p.startMinute)
+                .put("min", p.durationMin)
+                .put("days", p.days.map { it.value }.sorted().joinToString(""))
+                .put("from", p.from.toString())
+            p.to?.let { o.put("to", it.toString()) }
+            arr.put(o)
+        }
+        prefs.edit().putString("plans", arr.toString()).apply()
+    }
+
+    /**
+     * Trägt geplanten Sport der letzten 30 Tage als normalen Eintrag ein (einmal pro Tag).
+     * Was der Nutzer danach löscht, kommt nicht wieder.
+     */
+    fun materializePlans(today: LocalDate) {
+        val generated = HashSet(prefs.getStringSet("generated", emptySet()) ?: emptySet())
+        var changed = false
+        sportPlans().forEach { plan ->
+            val first = maxOf(plan.from, today.minusDays(30))
+            val last = plan.to?.let { minOf(it, today) } ?: today
+            var d = first
+            while (!d.isAfter(last)) {
+                val key = "${plan.id}|$d"
+                if (d.dayOfWeek in plan.days && key !in generated) {
+                    val entries = sportEntries(d).toMutableList()
+                    entries.add(SportEntry(UUID.randomUUID().toString(), plan.name, plan.durationMin, false, plan.id))
+                    saveSportEntries(d, entries)
+                    generated.add(key)
+                    changed = true
+                }
+                d = d.plusDays(1)
+            }
+        }
+        if (changed) prefs.edit().putStringSet("generated", generated).apply()
+    }
+
+    /** Nächster geplanter Sportbeginn heute nach [now], oder null. */
+    fun nextPlannedStart(now: LocalDateTime): LocalDateTime? {
+        val today = now.toLocalDate()
+        return sportPlans()
+            .filter { plan ->
+                plan.hasStartTime &&
+                    now.dayOfWeek in plan.days &&
+                    !plan.from.isAfter(today) &&
+                    (plan.to?.let { !it.isBefore(today) } ?: true)
+            }
+            .map { today.atTime(it.startHour, it.startMinute) }
+            .filter { it.isAfter(now) }
+            .minOrNull()
+    }
+
+    // ---------- Ziel ----------
 
     /** Hitze-Zuschlag nach Tageshöchstwert: ab 25 °C +250 ml, ab 30 °C +500 ml. */
     fun heatBonusMl(tempMax: Double?): Int = when {
@@ -154,14 +301,7 @@ class WaterStore(context: Context) {
     /** Schritt-Zuschlag: +100 ml pro 1.000 Schritte, höchstens +500 ml. */
     fun stepBonusMl(steps: Int): Int = ((steps / 1000) * 100).coerceAtMost(500)
 
-    /** Sportminuten eines Tages: der größere Wert aus Uhr-Daten und Plan/Eintrag, damit nichts doppelt zählt. */
-    fun sportMinutes(date: LocalDate): Int {
-        val d = day(date)
-        val manual = planMinutes(date) + d.manualSportMin
-        return maxOf(d.exerciseMin, manual)
-    }
-
-    /** Grundziel 35 ml pro kg, plus Sport, Schritte und Hitze-Zuschlag. */
+    /** Grundziel 35 ml pro kg, plus Sport (pro 30 Min. +500 ml), Schritte und Hitze. */
     fun goalMl(date: LocalDate): Int {
         val d = day(date)
         val base = weightKg * 35
@@ -169,38 +309,7 @@ class WaterStore(context: Context) {
         return base + sport + stepBonusMl(d.steps) + heatBonusMl(d.tempMax)
     }
 
-    /** Summe der geplanten Sportminuten für den Wochentag von [date]. */
-    fun planMinutes(date: LocalDate): Int =
-        sportPlans().filter { date.dayOfWeek in it.days }.sumOf { it.durationMin }
-
-    fun sportPlans(): List<SportPlan> {
-        val raw = prefs.getString("plans", null) ?: return emptyList()
-        val arr = JSONArray(raw)
-        return (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            SportPlan(
-                name = o.getString("name"),
-                startHour = o.getInt("sh"),
-                startMinute = o.getInt("sm"),
-                durationMin = o.getInt("min"),
-                days = o.getString("days").map { DayOfWeek.of(it.digitToInt()) }.toSet()
-            )
-        }
-    }
-
-    fun saveSportPlans(plans: List<SportPlan>) {
-        val arr = JSONArray()
-        plans.forEach { p ->
-            arr.put(
-                JSONObject()
-                    .put("name", p.name)
-                    .put("sh", p.startHour).put("sm", p.startMinute)
-                    .put("min", p.durationMin)
-                    .put("days", p.days.map { it.value }.sorted().joinToString(""))
-            )
-        }
-        prefs.edit().putString("plans", arr.toString()).apply()
-    }
+    // ---------- Verlauf ----------
 
     /** Die letzten [count] Tage, ältester zuerst. */
     fun history(count: Int): List<Pair<LocalDate, Day>> {
@@ -231,4 +340,4 @@ class WaterStore(context: Context) {
         return ml > 0 && ml >= goalMl(date)
     }
 }
-// Version 0.2.0
+// Version 0.4.0

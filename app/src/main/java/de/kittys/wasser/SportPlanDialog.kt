@@ -1,4 +1,4 @@
-// Version 0.3.1
+// Version 0.4.0
 package de.kittys.wasser
 
 import androidx.compose.foundation.layout.Arrangement
@@ -21,14 +21,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.time.DayOfWeek
+import java.time.LocalDate
+import java.util.UUID
 
-/** Sportplan: wiederkehrende Trainings an festen Wochentagen, z. B. Mo und Mi 18:00, 60 Min. */
+/** Sportplan: wiederkehrender Sport an festen Wochentagen, z. B. jeden Mi und Fr 18:00, 60 Min. */
 @Composable
-fun SportPlanDialog(store: WaterStore, onDismiss: () -> Unit) {
+fun SportPlanDialog(store: WaterStore, today: LocalDate, onDismiss: () -> Unit) {
     var plans by remember { mutableStateOf(store.sportPlans()) }
     var name by remember { mutableStateOf("") }
     var start by remember { mutableStateOf("") }
     var duration by remember { mutableStateOf("") }
+    var until by remember { mutableStateOf("") }
     var days by remember { mutableStateOf(setOf<DayOfWeek>()) }
     var error by remember { mutableStateOf("") }
 
@@ -53,10 +56,13 @@ fun SportPlanDialog(store: WaterStore, onDismiss: () -> Unit) {
                     ) {
                         Column {
                             Text(plan.name, style = MaterialTheme.typography.titleSmall)
-                            val time = if (plan.startHour == 0 && plan.startMinute == 0) "" else
-                                " um %02d:%02d".format(plan.startHour, plan.startMinute)
+                            val time = if (plan.hasStartTime) " um %02d:%02d".format(plan.startHour, plan.startMinute) else ""
                             val dayText = weekDays.filter { it.second in plan.days }.joinToString(" ") { it.first }
-                            Text("$dayText$time, ${plan.durationMin} Min.", style = MaterialTheme.typography.bodySmall)
+                            val end = plan.to?.let { " bis ${formatDate(it)}" } ?: " ohne Ende"
+                            Text(
+                                "$dayText$time, ${plan.durationMin} Min.$end",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                         TextButton(onClick = { save(plans.filterIndexed { i, _ -> i != index }) }) {
                             Text("Löschen")
@@ -84,6 +90,13 @@ fun SportPlanDialog(store: WaterStore, onDismiss: () -> Unit) {
                     label = { Text("Dauer in Minuten") },
                     singleLine = true
                 )
+                OutlinedTextField(
+                    value = until,
+                    onValueChange = { until = it },
+                    label = { Text("Bis (optional, TT.MM.JJJJ)") },
+                    placeholder = { Text("z. B. 30.06.2027") },
+                    singleLine = true
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     weekDays.forEach { (label, day) ->
                         val selected = day in days
@@ -100,26 +113,31 @@ fun SportPlanDialog(store: WaterStore, onDismiss: () -> Unit) {
                 }
                 Button(onClick = {
                     val minutes = duration.toIntOrNull()
-                    // Uhrzeit ist optional, ohne Angabe 00:00
                     val time = if (start.isBlank()) (0 to 0) else parseTime(start)
+                    val endDate = if (until.isBlank()) null else parseDate(until)
                     when {
                         name.isBlank() -> error = "Bitte einen Namen eingeben"
                         minutes == null || minutes <= 0 -> error = "Bitte eine Dauer in Minuten eingeben"
                         time == null -> error = "Uhrzeit bitte als hh:mm eingeben"
+                        until.isNotBlank() && endDate == null -> error = "Enddatum bitte als TT.MM.JJJJ eingeben"
                         days.isEmpty() -> error = "Mindestens einen Wochentag wählen"
                         else -> {
                             save(
                                 plans + SportPlan(
+                                    id = UUID.randomUUID().toString(),
                                     name = name.trim(),
                                     startHour = time.first,
                                     startMinute = time.second,
                                     durationMin = minutes,
-                                    days = days
+                                    days = days,
+                                    from = today,
+                                    to = endDate
                                 )
                             )
                             name = ""
                             start = ""
                             duration = ""
+                            until = ""
                             error = ""
                         }
                     }
@@ -133,4 +151,4 @@ fun SportPlanDialog(store: WaterStore, onDismiss: () -> Unit) {
         }
     )
 }
-// Version 0.3.1
+// Version 0.4.0

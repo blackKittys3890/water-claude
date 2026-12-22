@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -98,7 +99,8 @@ fun WaterScreen() {
     var streak by remember { mutableStateOf(store.streak()) }
     var showSettings by remember { mutableStateOf(false) }
     var showQuiet by remember { mutableStateOf(false) }
-    var showManualSport by remember { mutableStateOf(false) }
+    var showSportDay by remember { mutableStateOf(false) }
+    var sportDate by remember { mutableStateOf(today) }
     var showSportPlan by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var lastAdded by remember { mutableStateOf<Int?>(null) }
@@ -268,6 +270,8 @@ fun WaterScreen() {
     }
 
     LaunchedEffect(Unit) {
+        store.materializePlans(today)
+        refresh()
         ReminderScheduler.scheduleNext(context, store)
         if (Build.VERSION.SDK_INT >= 33) {
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -358,7 +362,10 @@ fun WaterScreen() {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showManualSport = true }) {
+            OutlinedButton(onClick = {
+                sportDate = today
+                showSportDay = true
+            }) {
                 Text("Sport eintragen")
             }
             OutlinedButton(onClick = { showSportPlan = true }) {
@@ -375,7 +382,13 @@ fun WaterScreen() {
         history.forEach { (date, entry) ->
             val dayGoal = store.goalMl(date)
             val dayProgress = (entry.ml.toFloat() / dayGoal).coerceIn(0f, 1f)
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    sportDate = date
+                    showSportDay = true
+                }
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -455,45 +468,17 @@ fun WaterScreen() {
     }
 }
 
-    if (showManualSport) {
-        var minutesText by remember { mutableStateOf(day.manualSportMin.toString()) }
-        AlertDialog(
-            onDismissRequest = { showManualSport = false },
-            title = { Text("Sport heute eintragen") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Trage die Minuten ein, wenn die Uhr nicht dabei war. Gezählt wird immer der größere Wert aus Uhr und Eintrag.")
-                    OutlinedTextField(
-                        value = minutesText,
-                        onValueChange = { minutesText = it.filter(Char::isDigit) },
-                        label = { Text("Minuten") },
-                        singleLine = true
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    store.saveDay(
-                        today,
-                        store.day(today).copy(manualSportMin = minutesText.toIntOrNull() ?: 0)
-                    )
-                    showManualSport = false
-                    refresh()
-                }) {
-                    Text("Speichern")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showManualSport = false }) {
-                    Text("Abbrechen")
-                }
-            }
-        )
+    if (showSportDay) {
+        SportDayDialog(store = store, date = sportDate, onDismiss = {
+            showSportDay = false
+            refresh()
+        })
     }
 
     if (showSportPlan) {
-        SportPlanDialog(store = store, onDismiss = {
+        SportPlanDialog(store = store, today = today, onDismiss = {
             showSportPlan = false
+            store.materializePlans(today)
             refresh()
             ReminderScheduler.scheduleNext(context, store)
         })

@@ -1,4 +1,4 @@
-// Version 0.2.0
+// Version 0.4.0
 package de.kittys.wasser
 
 import android.app.AlarmManager
@@ -10,15 +10,20 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 /**
- * Plant die nächste Erinnerung:
- * - solange das Ziel nicht erreicht ist, alle 2 Stunden während der aktiven Zeit,
- * - sonst zur Erinnerungszeit am nächsten Morgen.
- * Während der Ruhezeit kommt nichts.
+ * Plant die Erinnerungen:
+ * - Haupterinnerung: solange das Ziel nicht erreicht ist, alle 2 Stunden in der aktiven Zeit,
+ *   sonst zur Erinnerungszeit am nächsten Morgen.
+ * - Vorab-Erinnerung: 30 Minuten vor einem geplanten Sport, mit Uhrzeit.
+ * Während einer Sperrzeit kommt nichts.
  */
 object ReminderScheduler {
 
-    private const val REQUEST_CODE = 1
+    private const val REQUEST_MAIN = 1
+    private const val REQUEST_PRE_SPORT = 2
     private const val REPEAT_MINUTES = 120L
+    private const val PRE_SPORT_MINUTES = 30L
+
+    const val EXTRA_PRE_SPORT = "pre_sport"
 
     fun scheduleNext(context: Context, store: WaterStore) {
         val now = LocalDateTime.now()
@@ -38,19 +43,33 @@ object ReminderScheduler {
             else -> wake.plusDays(1)
         }
 
-        val millis = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pendingIntent(context))
+        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis(next), mainIntent(context))
+
+        // Vorab-Erinnerung vor dem nächsten geplanten Sport
+        val preSport = store.nextPlannedStart(now)?.minusMinutes(PRE_SPORT_MINUTES)
+        if (preSport != null && preSport.isAfter(now)) {
+            alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis(preSport), preSportIntent(context))
+        }
     }
 
-    private fun pendingIntent(context: Context): PendingIntent {
-        val intent = Intent(context, ReminderReceiver::class.java)
-        return PendingIntent.getBroadcast(
+    private fun millis(time: LocalDateTime): Long =
+        time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun mainIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
             context,
-            REQUEST_CODE,
-            intent,
+            REQUEST_MAIN,
+            Intent(context, ReminderReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-    }
+
+    private fun preSportIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            REQUEST_PRE_SPORT,
+            Intent(context, ReminderReceiver::class.java).putExtra(EXTRA_PRE_SPORT, true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 }
-// Version 0.2.0
+// Version 0.4.0

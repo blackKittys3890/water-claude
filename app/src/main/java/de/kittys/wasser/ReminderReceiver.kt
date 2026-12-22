@@ -1,4 +1,4 @@
-// Version 0.2.0
+// Version 0.4.0
 package de.kittys.wasser
 
 import android.Manifest
@@ -16,24 +16,27 @@ import androidx.core.content.ContextCompat
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-/** Zur Erinnerungszeit: zeigt Tropfis Nachricht (außer in der Ruhezeit) und plant die nächste. */
+/** Erinnerungen: Hauptnachricht (außer in Sperrzeiten, wenn das Ziel fehlt) oder Vorab vor dem Sport. */
 class ReminderReceiver : BroadcastReceiver() {
 
     @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
         val store = WaterStore(context)
+        val now = LocalDateTime.now()
         val today = LocalDate.now()
-        val goal = store.goalMl(today)
-        val drank = store.day(today).ml
-        val quiet = store.isQuiet(LocalDateTime.now())
+        val quiet = store.isQuiet(now)
 
-        if (!quiet && drank < goal) {
-            showNotification(context, goal, drank)
+        if (!quiet) {
+            if (intent.getBooleanExtra(ReminderScheduler.EXTRA_PRE_SPORT, false)) {
+                show(context, "Gleich Sport! Trink vorher ein Glas.", "Heute: ${store.day(today).ml} von ${store.goalMl(today)} ml")
+            } else if (store.day(today).ml < store.goalMl(today)) {
+                show(context, "Tropfi sagt: Zeit für ein Glas Wasser!", "Heute: ${store.day(today).ml} von ${store.goalMl(today)} ml")
+            }
         }
         ReminderScheduler.scheduleNext(context, store)
     }
 
-    private fun showNotification(context: Context, goal: Int, drank: Int) {
+    private fun show(context: Context, title: String, text: String) {
         createChannel(context)
 
         val granted = ContextCompat.checkSelfPermission(
@@ -49,8 +52,8 @@ class ReminderReceiver : BroadcastReceiver() {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Tropfi sagt: Zeit für ein Glas Wasser!")
-            .setContentText("Heute: $drank von $goal ml")
+            .setContentTitle(title)
+            .setContentText(text)
             .setContentIntent(openApp)
             .setAutoCancel(true)
             .build()
@@ -72,4 +75,4 @@ class ReminderReceiver : BroadcastReceiver() {
         const val NOTIFICATION_ID = 1
     }
 }
-// Version 0.2.0
+// Version 0.4.0
