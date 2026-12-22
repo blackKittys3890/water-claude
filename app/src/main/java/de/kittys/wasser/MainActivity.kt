@@ -102,6 +102,7 @@ fun WaterScreen() {
     var showSportDay by remember { mutableStateOf(false) }
     var sportDate by remember { mutableStateOf(today) }
     var showSportPlan by remember { mutableStateOf(false) }
+    var showPause by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var lastAdded by remember { mutableStateOf<Int?>(null) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -371,6 +372,9 @@ fun WaterScreen() {
             OutlinedButton(onClick = { showSportPlan = true }) {
                 Text("Sportplan")
             }
+            OutlinedButton(onClick = { showPause = true }) {
+                Text("Pausen")
+            }
         }
 
         if (status.isNotEmpty()) {
@@ -471,6 +475,15 @@ fun WaterScreen() {
         SportDayDialog(store = store, date = sportDate, onDismiss = {
             showSportDay = false
             refresh()
+        })
+    }
+
+    if (showPause) {
+        SportPauseDialog(store = store, today = today, onDismiss = {
+            showPause = false
+            store.materializePlans(today)
+            refresh()
+            ReminderScheduler.scheduleNext(context, store)
         })
     }
 

@@ -46,6 +46,9 @@ data class SportPlan(
     val hasStartTime: Boolean get() = startHour != 0 || startMinute != 0
 }
 
+/** Sportpause für alle Pläne, z. B. Krankheit oder Ferien. Beide Tage gehören dazu. */
+data class SportPause(val name: String, val from: LocalDate, val to: LocalDate)
+
 /**
  * Sperrzeit: keine Erinnerungen in dieser Zeit, an den ausgewählten Wochentagen.
  * Läuft die Zeit über Mitternacht (z. B. 22:00 bis 07:30), gehört der Rest dem Vortag.
@@ -247,6 +250,38 @@ class WaterStore(context: Context) {
         prefs.edit().putString("plans", arr.toString()).apply()
     }
 
+    // ---------- Sportpausen ----------
+
+    fun pauses(): List<SportPause> {
+        val raw = prefs.getString("pauses", null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            SportPause(
+                name = o.getString("name"),
+                from = LocalDate.parse(o.getString("from")),
+                to = LocalDate.parse(o.getString("to"))
+            )
+        }
+    }
+
+    fun savePauses(list: List<SportPause>) {
+        val arr = JSONArray()
+        list.forEach { p ->
+            arr.put(
+                JSONObject()
+                    .put("name", p.name)
+                    .put("from", p.from.toString())
+                    .put("to", p.to.toString())
+            )
+        }
+        prefs.edit().putString("pauses", arr.toString()).apply()
+    }
+
+    /** True, wenn [date] in einer Sportpause liegt. */
+    fun isPaused(date: LocalDate): Boolean =
+        pauses().any { !date.isBefore(it.from) && !date.isAfter(it.to) }
+
     /**
      * Trägt geplanten Sport der letzten 30 Tage als normalen Eintrag ein (einmal pro Tag).
      * Was der Nutzer danach löscht, kommt nicht wieder.
@@ -260,7 +295,7 @@ class WaterStore(context: Context) {
             var d = first
             while (!d.isAfter(last)) {
                 val key = "${plan.id}|$d"
-                if (d.dayOfWeek in plan.days && key !in generated) {
+                if (d.dayOfWeek in plan.days && key !in generated && !isPaused(d)) {
                     val entries = sportEntries(d).toMutableList()
                     entries.add(SportEntry(UUID.randomUUID().toString(), plan.name, plan.durationMin, false, plan.id))
                     saveSportEntries(d, entries)
@@ -279,6 +314,7 @@ class WaterStore(context: Context) {
         return sportPlans()
             .filter { plan ->
                 plan.hasStartTime &&
+                    !isPaused(today) &&
                     now.dayOfWeek in plan.days &&
                     !plan.from.isAfter(today) &&
                     (plan.to?.let { !it.isBefore(today) } ?: true)
