@@ -3,8 +3,10 @@ package de.kittys.wasser
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.weight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +33,27 @@ internal val weekDays = listOf(
     "Sa" to DayOfWeek.SATURDAY,
     "So" to DayOfWeek.SUNDAY
 )
+
+/** Sieben Wochentag-Knöpfe in einer Reihe, passend in jede Dialogbreite. */
+@Composable
+internal fun WeekDayRow(selected: Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        weekDays.forEach { (label, day) ->
+            val on = day in selected
+            val toggle = { onChange(if (on) selected - day else selected + day) }
+            val mod = Modifier.weight(1f)
+            val pad = PaddingValues(0.dp)
+            if (on) {
+                Button(onClick = toggle, modifier = mod, contentPadding = pad) { Text(label) }
+            } else {
+                OutlinedButton(onClick = toggle, modifier = mod, contentPadding = pad) { Text(label) }
+            }
+        }
+    }
+}
 
 /** Liest "8:00" oder "08:30" ein. Null, wenn es kein gültiger Wert ist. */
 internal fun parseTime(text: String): Pair<Int, Int>? {
@@ -111,19 +134,7 @@ fun QuietZonesDialog(store: WaterStore, onDismiss: () -> Unit) {
                     placeholder = { Text("13:00") },
                     singleLine = true
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    weekDays.forEach { (label, day) ->
-                        val selected = day in days
-                        val toggle = {
-                            days = if (selected) days - day else days + day
-                        }
-                        if (selected) {
-                            Button(onClick = toggle) { Text(label) }
-                        } else {
-                            OutlinedButton(onClick = toggle) { Text(label) }
-                        }
-                    }
-                }
+                WeekDayRow(selected = days) { days = it }
                 if (error.isNotEmpty()) {
                     Text(error, style = MaterialTheme.typography.bodySmall)
                 }

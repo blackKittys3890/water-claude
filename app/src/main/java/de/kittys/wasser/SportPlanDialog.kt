@@ -97,17 +97,7 @@ fun SportPlanDialog(store: WaterStore, today: LocalDate, onDismiss: () -> Unit) 
                     placeholder = { Text("z. B. 30.06.2027") },
                     singleLine = true
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    weekDays.forEach { (label, day) ->
-                        val selected = day in days
-                        val toggle = { days = if (selected) days - day else days + day }
-                        if (selected) {
-                            Button(onClick = toggle) { Text(label) }
-                        } else {
-                            OutlinedButton(onClick = toggle) { Text(label) }
-                        }
-                    }
-                }
+                WeekDayRow(selected = days) { days = it }
                 if (error.isNotEmpty()) {
                     Text(error, style = MaterialTheme.typography.bodySmall)
                 }
