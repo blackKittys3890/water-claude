@@ -86,6 +86,15 @@ class WaterStore(context: Context) {
         get() = prefs.getInt("weight", 70)
         set(value) = prefs.edit().putInt("weight", value).apply()
 
+    /** Uhrzeit des Tagesfazits am Abend. */
+    var eveningHour: Int
+        get() = prefs.getInt("eveningHour", 21)
+        set(value) = prefs.edit().putInt("eveningHour", value).apply()
+
+    var eveningMinute: Int
+        get() = prefs.getInt("eveningMinute", 0)
+        set(value) = prefs.edit().putInt("eveningMinute", value).apply()
+
     var wakeHour: Int
         get() = prefs.getInt("wakeHour", 7)
         set(value) = prefs.edit().putInt("wakeHour", value).apply()

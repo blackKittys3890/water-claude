@@ -26,7 +26,9 @@ class ReminderReceiver : BroadcastReceiver() {
         val today = LocalDate.now()
         val quiet = store.isQuiet(now)
 
-        if (!quiet) {
+        if (!quiet && intent.getBooleanExtra(ReminderScheduler.EXTRA_EVENING, false)) {
+            show(context, "Tagesfazit", Tips.dayVerdict(store, today))
+        } else if (!quiet) {
             if (intent.getBooleanExtra(ReminderScheduler.EXTRA_PRE_SPORT, false)) {
                 show(context, "Gleich Sport! Trink vorher ein Glas.", "Heute: ${store.day(today).ml} von ${store.goalMl(today)} ml")
             } else if (store.day(today).ml < store.goalMl(today)) {

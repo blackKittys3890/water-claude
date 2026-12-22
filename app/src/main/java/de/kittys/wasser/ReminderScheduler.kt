@@ -23,7 +23,10 @@ object ReminderScheduler {
     private const val REPEAT_MINUTES = 120L
     private const val PRE_SPORT_MINUTES = 30L
 
+    private const val REQUEST_EVENING = 3
+
     const val EXTRA_PRE_SPORT = "pre_sport"
+    const val EXTRA_EVENING = "evening"
 
     fun scheduleNext(context: Context, store: WaterStore) {
         val now = LocalDateTime.now()
@@ -51,7 +54,20 @@ object ReminderScheduler {
         if (preSport != null && preSport.isAfter(now)) {
             alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis(preSport), preSportIntent(context))
         }
+
+        // Tagesfazit am Abend, heute oder morgen
+        val evening = today.atTime(LocalTime.of(store.eveningHour, store.eveningMinute))
+            .let { if (it.isAfter(now)) it else it.plusDays(1) }
+        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis(evening), eveningIntent(context))
     }
+
+    private fun eveningIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            REQUEST_EVENING,
+            Intent(context, ReminderReceiver::class.java).putExtra(EXTRA_EVENING, true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
     private fun millis(time: LocalDateTime): Long =
         time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()

@@ -103,6 +103,8 @@ fun WaterScreen() {
     var sportDate by remember { mutableStateOf(today) }
     var showSportPlan by remember { mutableStateOf(false) }
     var showPause by remember { mutableStateOf(false) }
+    var showWeek by remember { mutableStateOf(false) }
+    var customText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var lastAdded by remember { mutableStateOf<Int?>(null) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -326,6 +328,32 @@ fun WaterScreen() {
             }
         }
 
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = customText,
+                onValueChange = { customText = it.filter(Char::isDigit).take(4) },
+                label = { Text("Eigene Menge (ml)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Button(onClick = {
+                customText.toIntOrNull()?.takeIf { it > 0 }?.let { addWater(it) }
+                customText = ""
+            }) {
+                Text("Hinzufügen")
+            }
+        }
+
+        if (LocalTime.now() >= LocalTime.of(store.eveningHour, store.eveningMinute)) {
+            Text(
+                text = Tips.dayVerdict(store, today),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+
         lastAdded?.let { amount ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -359,6 +387,12 @@ fun WaterScreen() {
                 Button(onClick = { installUpdate(info) }, enabled = !updateBusy) {
                     Text("Update installieren")
                 }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showWeek = true }) {
+                Text("Wochenrückblick")
             }
         }
 
@@ -408,10 +442,23 @@ fun WaterScreen() {
         }
     }
 
+    if (showWeek) {
+        AlertDialog(
+            onDismissRequest = { showWeek = false },
+            title = { Text("Wochenrückblick") },
+            text = { Text(Tips.weekReview(store)) },
+            confirmButton = {
+                TextButton(onClick = { showWeek = false }) { Text("Schließen") }
+            }
+        )
+    }
+
     if (showSettings) {
         var weight by remember { mutableStateOf(store.weightKg.toString()) }
         var wakeH by remember { mutableStateOf(store.wakeHour.toString()) }
         var wakeM by remember { mutableStateOf(store.wakeMinute.toString()) }
+        var eveH by remember { mutableStateOf(store.eveningHour.toString()) }
+        var eveM by remember { mutableStateOf(store.eveningMinute.toString()) }
         var healthOn by remember { mutableStateOf(store.healthEnabled) }
 
         AlertDialog(
@@ -434,6 +481,16 @@ fun WaterScreen() {
                         onValueChange = { wakeM = it.filter(Char::isDigit) },
                         label = { Text("Morgens-Erinnerung: Minute") }
                     )
+                    OutlinedTextField(
+                        value = eveH,
+                        onValueChange = { eveH = it.filter(Char::isDigit) },
+                        label = { Text("Tagesfazit am Abend: Stunde") }
+                    )
+                    OutlinedTextField(
+                        value = eveM,
+                        onValueChange = { eveM = it.filter(Char::isDigit) },
+                        label = { Text("Tagesfazit am Abend: Minute") }
+                    )
                     OutlinedButton(onClick = { showQuiet = true }) {
                         Text("Sperrzeiten verwalten")
                     }
@@ -455,6 +512,8 @@ fun WaterScreen() {
                     store.weightKg = weight.toIntOrNull()?.coerceIn(30, 250) ?: store.weightKg
                     store.wakeHour = wakeH.toIntOrNull()?.coerceIn(0, 23) ?: store.wakeHour
                     store.wakeMinute = wakeM.toIntOrNull()?.coerceIn(0, 59) ?: store.wakeMinute
+                    store.eveningHour = eveH.toIntOrNull()?.coerceIn(0, 23) ?: store.eveningHour
+                    store.eveningMinute = eveM.toIntOrNull()?.coerceIn(0, 59) ?: store.eveningMinute
                     store.healthEnabled = healthOn
                     ReminderScheduler.scheduleNext(context, store)
                     showSettings = false
