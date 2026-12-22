@@ -15,7 +15,11 @@ data class Day(
     val ml: Int,
     val exerciseMin: Int,
     val tempMax: Double?,
-    val steps: Int = 0
+    val steps: Int = 0,
+    /** Anteil der Menge nach Uhrzeit: bis 12 Uhr, 12 bis 18 Uhr, ab 18 Uhr. Nur für heute erfasst. */
+    val morningMl: Int = 0,
+    val afternoonMl: Int = 0,
+    val eveningMl: Int = 0
 )
 
 /**
@@ -157,7 +161,10 @@ class WaterStore(context: Context) {
             ml = obj.optInt("ml", 0),
             exerciseMin = obj.optInt("ex", 0),
             tempMax = temp,
-            steps = obj.optInt("steps", 0)
+            steps = obj.optInt("steps", 0),
+            morningMl = obj.optInt("m", 0),
+            afternoonMl = obj.optInt("a", 0),
+            eveningMl = obj.optInt("e", 0)
         )
     }
 
@@ -167,6 +174,9 @@ class WaterStore(context: Context) {
             .put("ml", day.ml)
             .put("ex", day.exerciseMin)
             .put("steps", day.steps)
+            .put("m", day.morningMl)
+            .put("a", day.afternoonMl)
+            .put("e", day.eveningMl)
         day.tempMax?.let { obj.put("temp", it) }
         all.put(date.toString(), obj)
         prefs.edit().putString("days", all.toString()).apply()
@@ -174,7 +184,20 @@ class WaterStore(context: Context) {
 
     fun addMl(date: LocalDate, delta: Int) {
         val current = day(date)
-        saveDay(date, current.copy(ml = (current.ml + delta).coerceAtLeast(0)))
+        val newMl = (current.ml + delta).coerceAtLeast(0)
+        val applied = newMl - current.ml
+        var m = current.morningMl
+        var a = current.afternoonMl
+        var e = current.eveningMl
+        // Zeitfenster nur für heute: frühere Tage haben keine Uhrzeit
+        if (date == LocalDate.now()) {
+            when (java.time.LocalTime.now().hour) {
+                in 0..11 -> m = (m + applied).coerceAtLeast(0)
+                in 12..17 -> a = (a + applied).coerceAtLeast(0)
+                else -> e = (e + applied).coerceAtLeast(0)
+            }
+        }
+        saveDay(date, current.copy(ml = newMl, morningMl = m, afternoonMl = a, eveningMl = e))
     }
 
     // ---------- Sporteinträge ----------

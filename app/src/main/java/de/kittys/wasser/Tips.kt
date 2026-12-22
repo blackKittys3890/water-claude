@@ -20,6 +20,15 @@ object Tips {
         }
 
         val extras = mutableListOf<String>()
+        val d = store.day(date)
+        val timed = d.morningMl + d.afternoonMl + d.eveningMl
+        if (timed >= 500) {
+            if (d.eveningMl * 2 > timed) {
+                extras += "Viel davon am Abend: Morgen früher ansetzen, dann musst du nachts nicht raus."
+            } else if (d.morningMl * 100 < timed * 15) {
+                extras += "Morgens hast du kaum getrunken: Direkt nach dem Aufstehen ein Glas."
+            }
+        }
         if (store.sportMinutes(date) > 0) {
             extras += "Sporttag: Nach dem Training noch ein Glas."
         }
@@ -42,6 +51,14 @@ object Tips {
         )
         if (best != null && best.second.ml > 0) {
             lines += "Bester Tag: ${formatDate(best.first)} mit ${best.second.ml} ml."
+        }
+        val morning = days.sumOf { it.second.morningMl }
+        val afternoon = days.sumOf { it.second.afternoonMl }
+        val evening = days.sumOf { it.second.eveningMl }
+        val timed = morning + afternoon + evening
+        if (timed > 0) {
+            fun pct(v: Int) = v * 100 / timed
+            lines += "Verteilung: vormittags ${pct(morning)} %, nachmittags ${pct(afternoon)} %, abends ${pct(evening)} %."
         }
         lines += when {
             reached >= 5 -> "Sehr gut! Halte die Serie, indem du abends kurz das Fazit checkst."
