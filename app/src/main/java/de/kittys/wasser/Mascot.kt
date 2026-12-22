@@ -10,14 +10,19 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 
 /**
  * Tropfi, die grüne Eule mit Wassertropfen auf dem Kopf.
  * cheer = true zeigt Funkeln, wenn das Tagesziel erreicht ist.
  * Die Zeichnung ist auf einem 108er-Raster gebaut, wie das Launcher-Icon.
  */
+/** Weihnachtszeit: 1. Dezember bis 6. Januar. */
+fun isChristmasSeason(date: LocalDate): Boolean =
+    date.monthValue == 12 || (date.monthValue == 1 && date.dayOfMonth <= 6)
+
 @Composable
-fun Mascot(cheer: Boolean, modifier: Modifier = Modifier) {
+fun Mascot(cheer: Boolean, hat: Boolean = false, modifier: Modifier = Modifier) {
     val body = Color(0xFF2E9E6B)
     val belly = Color(0xFFBFEBD5)
     val beak = Color(0xFFFFA726)
@@ -63,6 +68,23 @@ fun Mascot(cheer: Boolean, modifier: Modifier = Modifier) {
             close()
         }
         drawPath(beakPath, beak)
+
+        if (hat) {
+            // Weihnachtsmütze: rot mit weißem Rand und Bommel
+            val hatPath = Path().apply {
+                moveTo(p(36f), p(38f))
+                lineTo(p(72f), p(38f))
+                lineTo(p(62f), p(10f))
+                close()
+            }
+            drawPath(hatPath, Color(0xFFC62828))
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(p(32f), p(34f)),
+                size = Size(p(44f), p(7f))
+            )
+            drawCircle(Color.White, radius = p(5f), center = Offset(p(62f), p(10f)))
+        }
 
         if (cheer) {
             drawCircle(sparkle, radius = p(3f), center = Offset(p(14f), p(34f)))

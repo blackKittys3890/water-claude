@@ -65,7 +65,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2E9E6B))) {
+            val christmas = isChristmasSeason(LocalDate.now())
+            val scheme = if (christmas) {
+                lightColorScheme(
+                    primary = Color(0xFFC62828),
+                    secondary = Color(0xFF2E7D32),
+                    background = Color(0xFFFFF8F0),
+                    surface = Color(0xFFFFF8F0)
+                )
+            } else {
+                lightColorScheme(primary = Color(0xFF2E9E6B))
+            }
+            MaterialTheme(colorScheme = scheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     WaterScreen()
                 }
@@ -242,7 +253,7 @@ fun WaterScreen() {
             style = MaterialTheme.typography.titleLarge
         )
 
-        Mascot(cheer = progress >= 1f)
+        Mascot(cheer = progress >= 1f, hat = isChristmasSeason(today))
 
         WaterGlass(progress = progress)
 

@@ -34,5 +34,15 @@
     <path
         android:fillColor="#FFA726"
         android:pathData="M54,62 L48,70 L60,70 Z" />
+    <!-- Weihnachtsmütze (Launcher-Icon, dauerhaft) -->
+    <path
+        android:fillColor="#C62828"
+        android:pathData="M36,38 L72,38 L62,10 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32,34 L76,34 L76,41 L32,41 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M57,10 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z" />
 </vector>
 <!-- Version 0.2.0 -->
