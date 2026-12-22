@@ -466,7 +466,6 @@ fun WaterScreen() {
             }
         )
     }
-}
 
     if (showSportDay) {
         SportDayDialog(store = store, date = sportDate, onDismiss = {
