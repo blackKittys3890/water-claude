@@ -28,9 +28,9 @@ object ReminderScheduler {
 
         val candidate = now.plusMinutes(REPEAT_MINUTES)
         val repeatOk = !goalReached &&
-            !store.isQuiet(now.toLocalTime()) &&
+            !store.isQuiet(now) &&
             candidate.toLocalDate() == today &&
-            !store.isQuiet(candidate.toLocalTime())
+            !store.isQuiet(candidate)
 
         val next = when {
             repeatOk -> candidate

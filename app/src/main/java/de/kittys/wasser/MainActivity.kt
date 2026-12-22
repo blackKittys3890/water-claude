@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
@@ -96,6 +97,7 @@ fun WaterScreen() {
     var history by remember { mutableStateOf(store.history(7)) }
     var streak by remember { mutableStateOf(store.streak()) }
     var showSettings by remember { mutableStateOf(false) }
+    var showQuiet by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var lastAdded by remember { mutableStateOf<Int?>(null) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -206,6 +208,7 @@ fun WaterScreen() {
 
     /** Liest Sport und Schritte von heute aus Health Connect und zeigt das Ergebnis. */
     fun syncHealth() {
+        if (!store.healthEnabled) return
         scope.launch {
             try {
                 val report = withContext(Dispatchers.IO) { HealthSync.readDay(context, today) }
@@ -232,8 +235,21 @@ fun WaterScreen() {
         syncHealth()
     }
 
-    /** Fragt die Health-Connect-Berechtigungen an, falls Health Connect verfügbar ist. */
+    /** Öffnet die Health-Connect-Seite, auf der man die Rechte der App ändern oder entziehen kann. */
+    fun openHealthPermissions() {
+        try {
+            context.startActivity(
+                Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")
+                    .putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
+            )
+        } catch (e: Exception) {
+            status = "Health Connect konnte nicht geöffnet werden"
+        }
+    }
+
+    /** Fragt die Health-Connect-Berechtigungen an, falls Health Connect verfügbar und aktiv ist. */
     fun requestHealth() {
+        if (!store.healthEnabled) return
         if (HealthSync.isAvailable(context)) {
             healthLauncher.launch(HealthSync.permissions)
         } else {
@@ -368,8 +384,7 @@ fun WaterScreen() {
         var weight by remember { mutableStateOf(store.weightKg.toString()) }
         var wakeH by remember { mutableStateOf(store.wakeHour.toString()) }
         var wakeM by remember { mutableStateOf(store.wakeMinute.toString()) }
-        var quietH by remember { mutableStateOf(store.quietHour.toString()) }
-        var quietM by remember { mutableStateOf(store.quietMinute.toString()) }
+        var healthOn by remember { mutableStateOf(store.healthEnabled) }
 
         AlertDialog(
             onDismissRequest = { showSettings = false },
@@ -391,17 +406,20 @@ fun WaterScreen() {
                         onValueChange = { wakeM = it.filter(Char::isDigit) },
                         label = { Text("Morgens-Erinnerung: Minute") }
                     )
-                    Text("Ruhezeit (keine Erinnerungen):", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(
-                        value = quietH,
-                        onValueChange = { quietH = it.filter(Char::isDigit) },
-                        label = { Text("Ruhezeit ab: Stunde") }
-                    )
-                    OutlinedTextField(
-                        value = quietM,
-                        onValueChange = { quietM = it.filter(Char::isDigit) },
-                        label = { Text("Ruhezeit ab: Minute") }
-                    )
+                    OutlinedButton(onClick = { showQuiet = true }) {
+                        Text("Sperrzeiten verwalten")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Health Connect nutzen")
+                        Switch(checked = healthOn, onCheckedChange = { healthOn = it })
+                    }
+                    OutlinedButton(onClick = { openHealthPermissions() }) {
+                        Text("Health-Connect-Rechte ändern")
+                    }
                 }
             },
             confirmButton = {
@@ -409,8 +427,7 @@ fun WaterScreen() {
                     store.weightKg = weight.toIntOrNull()?.coerceIn(30, 250) ?: store.weightKg
                     store.wakeHour = wakeH.toIntOrNull()?.coerceIn(0, 23) ?: store.wakeHour
                     store.wakeMinute = wakeM.toIntOrNull()?.coerceIn(0, 59) ?: store.wakeMinute
-                    store.quietHour = quietH.toIntOrNull()?.coerceIn(0, 23) ?: store.quietHour
-                    store.quietMinute = quietM.toIntOrNull()?.coerceIn(0, 59) ?: store.quietMinute
+                    store.healthEnabled = healthOn
                     ReminderScheduler.scheduleNext(context, store)
                     showSettings = false
                     refresh()
@@ -424,6 +441,14 @@ fun WaterScreen() {
                 }
             }
         )
+    }
+}
+
+    if (showQuiet) {
+        QuietZonesDialog(store = store, onDismiss = {
+            showQuiet = false
+            ReminderScheduler.scheduleNext(context, store)
+        })
     }
 }
 

@@ -14,7 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.time.LocalDate
-import java.time.LocalTime
+import java.time.LocalDateTime
 
 /** Zur Erinnerungszeit: zeigt Tropfis Nachricht (außer in der Ruhezeit) und plant die nächste. */
 class ReminderReceiver : BroadcastReceiver() {
@@ -25,7 +25,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val today = LocalDate.now()
         val goal = store.goalMl(today)
         val drank = store.day(today).ml
-        val quiet = store.isQuiet(LocalTime.now())
+        val quiet = store.isQuiet(LocalDateTime.now())
 
         if (!quiet && drank < goal) {
             showNotification(context, goal, drank)

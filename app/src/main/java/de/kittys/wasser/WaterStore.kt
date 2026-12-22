@@ -2,11 +2,39 @@
 package de.kittys.wasser
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 data class Day(val ml: Int, val exerciseMin: Int, val tempMax: Double?, val steps: Int = 0)
+
+/**
+ * Sperrzeit: keine Erinnerungen in dieser Zeit, an den ausgewählten Wochentagen.
+ * Läuft die Zeit über Mitternacht (z. B. 22:00 bis 07:30), gehört der Rest dem Vortag.
+ */
+data class QuietZone(
+    val name: String,
+    val startHour: Int,
+    val startMinute: Int,
+    val endHour: Int,
+    val endMinute: Int,
+    val days: Set<DayOfWeek>
+) {
+    fun contains(now: LocalDateTime): Boolean {
+        val t = now.toLocalTime()
+        val start = LocalTime.of(startHour, startMinute)
+        val end = LocalTime.of(endHour, endMinute)
+        return when {
+            start == end -> false
+            start < end -> now.dayOfWeek in days && t >= start && t < end
+            else -> (now.dayOfWeek in days && t >= start) ||
+                (now.minusDays(1).dayOfWeek in days && t < end)
+        }
+    }
+}
 
 /**
  * Speichert alle Einstellungen und Tageswerte lokal auf dem Handy (SharedPreferences).
@@ -28,25 +56,45 @@ class WaterStore(context: Context) {
         get() = prefs.getInt("wakeMinute", 30)
         set(value) = prefs.edit().putInt("wakeMinute", value).apply()
 
-    /** Beginn der Ruhezeit. Die Ruhezeit endet zur Erinnerungszeit am Morgen. */
-    var quietHour: Int
-        get() = prefs.getInt("quietHour", 22)
-        set(value) = prefs.edit().putInt("quietHour", value).apply()
+    /** Health Connect verwenden? Aus heißt: Die App liest keine Daten mehr. */
+    var healthEnabled: Boolean
+        get() = prefs.getBoolean("healthEnabled", true)
+        set(value) = prefs.edit().putBoolean("healthEnabled", value).apply()
 
-    var quietMinute: Int
-        get() = prefs.getInt("quietMinute", 0)
-        set(value) = prefs.edit().putInt("quietMinute", value).apply()
-
-    /** True, wenn zu dieser Uhrzeit keine Erinnerung kommen soll. */
-    fun isQuiet(time: LocalTime): Boolean {
-        val start = LocalTime.of(quietHour, quietMinute)
-        val end = LocalTime.of(wakeHour, wakeMinute)
-        return when {
-            start == end -> false
-            start < end -> time >= start && time < end
-            else -> time >= start || time < end // Ruhezeit geht über Mitternacht
+    /** Alle Sperrzeiten (Schule, Arbeit, Nacht …). Beim ersten Start gibt es eine Nachtzeit. */
+    fun quietZones(): List<QuietZone> {
+        val raw = prefs.getString("zones", null)
+            ?: return listOf(QuietZone("Nacht", 22, 0, 7, 30, DayOfWeek.values().toSet()))
+        val arr = JSONArray(raw)
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            QuietZone(
+                name = o.getString("name"),
+                startHour = o.getInt("sh"),
+                startMinute = o.getInt("sm"),
+                endHour = o.getInt("eh"),
+                endMinute = o.getInt("em"),
+                days = o.getString("days").map { DayOfWeek.of(it.digitToInt()) }.toSet()
+            )
         }
     }
+
+    fun saveQuietZones(zones: List<QuietZone>) {
+        val arr = JSONArray()
+        zones.forEach { z ->
+            arr.put(
+                JSONObject()
+                    .put("name", z.name)
+                    .put("sh", z.startHour).put("sm", z.startMinute)
+                    .put("eh", z.endHour).put("em", z.endMinute)
+                    .put("days", z.days.map { it.value }.sorted().joinToString(""))
+            )
+        }
+        prefs.edit().putString("zones", arr.toString()).apply()
+    }
+
+    /** True, wenn gerade eine Sperrzeit läuft. */
+    fun isQuiet(now: LocalDateTime): Boolean = quietZones().any { it.contains(now) }
 
     private fun readAll(): JSONObject =
         JSONObject(prefs.getString("days", "{}") ?: "{}")
